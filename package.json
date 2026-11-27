@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-filectx",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "DeepSeek Harness file context menu: right-click produced files and inline file mentions to open, open in a chosen browser, reveal in Finder, or copy the path.",
   "type": "module",
   "main": "lib/index.js",

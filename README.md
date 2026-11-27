@@ -62,7 +62,8 @@ cd dsh-plugin-filectx
 `install.sh` 会：
 
 1. 把插件包复制到 `~/node_modules/dsh-plugin-filectx/`（DSH 的宿主加载器与 web 客户端模块扫描都能从这里解析，已实测验证）
-2. 给出把插件行加入 agent preset 的指引（也可直接运行 `./add-to-preset.sh standard` 自动完成）
+2. **同步已存在的 profile 拷贝**：若插件是用 `dsh plugin install` 装的（profile 依赖），实际被解析的是 `~/.dsh/profiles/<profile>/node_modules/dsh-plugin-filectx/`，它**优先于** `~/node_modules/`。只更新后者会继续跑旧代码，症状就是下面的“HTTP 405”
+3. 给出把插件行加入 agent preset 的指引（也可直接运行 `./add-to-preset.sh standard` 自动完成）
 
 ### 为什么是 agent preset 行？
 
@@ -90,6 +91,25 @@ lib/client.js       # 浏览器半（ModuleLoader bundle）
 - **浏览器半**通过产品正式的 `dsh.client` 模块系统加载（`require('react')` 来自平台 seed 表），在 `shell.overlay` 槽位注册菜单 UI，用捕获阶段 `contextmenu` 监听识别文件元素，操作走同源 `fetch` 调用 `/filectx-api`。
 - **默认浏览器检测**与产品自带的 `native-path-opener` 同源：`defaults read com.apple.LaunchServices/com.apple.launchservices.secure` 解析 https 处理器 bundle id。
 - 菜单样式完全复用产品菜单 token（`--dsw-specific-menu` / `--dsw-shadow-lv3`），界面语言跟随 DSH（中/英词典已注册到 `locale` 服务）。
+
+## 排障
+
+### 菜单能弹出，但动作报 “HTTP 405”/“HTTP 404”，浏览器列表显示“未检测到浏览器”
+
+这是 1.0.0 的真实缺陷，1.0.1 已修。两条成因，任一条都造成同样现象：
+
+1. **宿主半没注册路由**。`ctx.get()` 是**严格读**：提供方 fiber 还没进入 active 状态时它返回 `undefined`。插件原先没声明 `inject`，fiber 在 preset 行加载的瞬间就激活，可能早于宿主 `subprocess` / `webServer` 两行 → `apply()` 读不到服务、打一行告警后直接 `return`，路由从未注册。客户端半照旧从 loader 条目扫描并渲染菜单，于是菜单在、动作全部落到静态兜底：`GET` 返 404、`POST` 返 405。1.0.1 起声明 `export const inject = ['subprocess', 'webServer']`，fiber 会等服务就绪再激活。
+2. **加载的是旧版拷贝**。见安装第 2 条：profile 内那份优先级更高，两处都要更新。
+
+自检：
+
+```bash
+curl -s http://127.0.0.1:3080/filectx-api/ping         # 期望 {"ok":true,"plugin":"dsh-plugin-filectx"}
+curl -s http://127.0.0.1:3080/filectx-api/browsers     # 期望列出本机浏览器，platform 为 darwin
+```
+
+`ping` 返 404 = 路由未注册（宿主半没跑）；`ping` 返 200 而 `browsers` 为空，才是浏览器检测本身的问题。宿主日志里出现
+`dsh-plugin-filectx: host services unavailable (...)` 即成因 1。
 
 ## 已知边界
 
